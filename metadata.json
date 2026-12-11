@@ -1,0 +1,6 @@
+{
+  "name": "Cadence",
+  "description": "Meeting-to-Action Automation Agent and Unified Orchestrator Dashboard for teams.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
