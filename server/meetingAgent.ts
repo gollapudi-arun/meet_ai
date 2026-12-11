@@ -489,26 +489,52 @@ export async function transcribeAudioBuffer(audio: {
   mimeType: string;
   dataBase64: string;
 }): Promise<string> {
-  const ai = getGeminiClient();
-  const response = await withRetry(() =>
-    ai.models.generateContent({
-      model: 'gemini-3.5-transcribe',
-      contents: {
-        parts: [
-          {
-            inlineData: {
-              mimeType: audio.mimeType,
-              data: audio.dataBase64,
+  try {
+    const ai = getGeminiClient();
+    const response = await withRetry(() =>
+      ai.models.generateContent({
+        model: 'gemini-3.5-transcribe',
+        contents: {
+          parts: [
+            {
+              inlineData: {
+                mimeType: audio.mimeType,
+                data: audio.dataBase64,
+              },
             },
-          },
-          {
-            text: 'Transcribe this meeting audio accurately. Preserve speaker turns and labels (e.g., Speaker 1, Speaker 2, or spoken names) and include all numbers, dates, and commitments verbatim.',
-          },
-        ],
+            {
+              text: 'Transcribe this meeting audio accurately. Preserve speaker turns and labels (e.g., Speaker 1, Speaker 2, or spoken names) and include all numbers, dates, and commitments verbatim.',
+            },
+          ],
+        },
+      })
+    );
+    return (response.text ?? '').trim();
+  } catch (geminiError) {
+    const groqKey = process.env.GROQ_API_KEY?.trim();
+    if (!groqKey) {
+      throw geminiError;
+    }
+    const ext = audio.mimeType.split('/')[1]?.split(';')[0] || 'webm';
+    const buffer = Buffer.from(audio.dataBase64, 'base64');
+    const form = new FormData();
+    form.append('file', new Blob([buffer], { type: audio.mimeType }), `audio.${ext}`);
+    form.append('model', 'whisper-large-v3-turbo');
+
+    const groqRes = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${groqKey}`,
       },
-    })
-  );
-  return (response.text ?? '').trim();
+      body: form,
+    });
+    if (!groqRes.ok) {
+      const errText = await groqRes.text();
+      throw new Error(`Groq Whisper fallback failed (${groqRes.status}): ${errText}`);
+    }
+    const data = (await groqRes.json()) as { text?: string };
+    return (data.text ?? '').trim();
+  }
 }
 
 export async function processMeetingPipeline(
